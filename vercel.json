@@ -7,7 +7,8 @@
     { "source": "/cgu", "destination": "/index.html" },
     { "source": "/privacy", "destination": "/index.html" },
     { "source": "/rules", "destination": "/index.html" },
-    { "source": "/contact", "destination": "/index.html" }
+    { "source": "/contact", "destination": "/index.html" },
+    { "source": "/:username([a-zA-Z0-9._]{3,20})", "destination": "/api/profile?username=:username" }
   ],
   "headers": [
     {
@@ -19,7 +20,6 @@
     }
   ]
 }
-
 
 
 
