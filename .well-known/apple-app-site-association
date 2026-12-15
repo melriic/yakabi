@@ -1,12 +1,60 @@
 {
   "applinks": {
-    "apps": [],
     "details": [
       {
-        "appID": "ZT89R2Y23K.com.melriclacoste.yesterapp",
-        "paths": [
-          "/invite",
-          "/invite/*"
+        "appIDs": [
+          "ZT89R2Y23K.com.melriclacoste.yesterapp"
+        ],
+        "components": [
+          {
+            "/": "/invite",
+            "comment": "Invitations"
+          },
+          {
+            "/": "/*/*",
+            "exclude": true,
+            "comment": "Fichiers et API"
+          },
+          {
+            "/": "/cgu",
+            "exclude": true
+          },
+          {
+            "/": "/privacy",
+            "exclude": true
+          },
+          {
+            "/": "/rules",
+            "exclude": true
+          },
+          {
+            "/": "/contact",
+            "exclude": true
+          },
+          {
+            "/": "/home",
+            "exclude": true
+          },
+          {
+            "/": "/index.html",
+            "exclude": true
+          },
+          {
+            "/": "/favicon.ico",
+            "exclude": true
+          },
+          {
+            "/": "/robots.txt",
+            "exclude": true
+          },
+          {
+            "/": "/sitemap.xml",
+            "exclude": true
+          },
+          {
+            "/": "/???*",
+            "comment": "Profils : yester.fyi/pseudo"
+          }
         ]
       }
     ]
