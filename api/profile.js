@@ -1,7 +1,7 @@
 // Page d'un profil partagé : yester.fyi/lea.m (règle de réécriture dans vercel.json).
 // La question du jour, le post de la personne (flouté) à côté du tien, et le temps qu'il reste.
 // Le post flouté est une miniature de 48 px de son dernier Yester, déjà floutée par le serveur (un
-// dégradé s'il n'a jamais posté) : la vraie photo n'est jamais envoyée ici.
+// dégradé s'il n'a jamais posté) : la vraie photo n'est jamais envoyée ici.v
 
 export const config = { runtime: 'edge' };
 
