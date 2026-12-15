@@ -36,29 +36,21 @@ const TEXT = {
 export default async function handler(request) {
   const lang = /^fr/i.test(request.headers.get('accept-language') || '') ? 'fr' : 'en';
   const t = TEXT[lang];
-  const timeZone = validZone(request.headers.get('x-vercel-ip-timezone'));
-  const origin = new URL(request.url).origin;
-  const username = (new URL(request.url).searchParams.get('username') || '').toLowerCase();
+  const { origin, searchParams } = new URL(request.url);
+  const username = (searchParams.get('username') || '').toLowerCase();
+  // Bouton "Répondre" (voir appLink) : si on arrive ici, l'app n'est pas installée.
+  if (searchParams.has('app')) return Response.redirect(STORE_URL, 302);
 
-  if (!/^[a-z0-9._]{3,20}$/.test(username)) return page({ lang, t, timeZone, origin, status: 404 });
+  if (!/^[a-z0-9._]{3,20}$/.test(username)) return page({ lang, t, origin, status: 404 });
   let profile;
   try {
     profile = await fetchProfile(username);
   } catch (error) {
     console.error('profile', username, error);
     // Serveur injoignable : le lien marche quand même dans l'app, sans la photo.
-    return page({ lang, t, timeZone, origin, profile: { username, found: false }, status: 200, cache: 'no-store' });
+    return page({ lang, t, origin, profile: { username, found: false }, status: 200, cache: 'no-store' });
   }
-  return profile ? page({ lang, t, timeZone, origin, profile, status: 200 }) : page({ lang, t, timeZone, origin, status: 404 });
-}
-
-function validZone(zone) {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone || undefined });
-    return zone || 'Europe/Paris';
-  } catch {
-    return 'Europe/Paris';
-  }
+  return profile ? page({ lang, t, origin, profile, status: 200 }) : page({ lang, t, origin, status: 404 });
 }
 
 async function fetchProfile(username) {
@@ -77,39 +69,47 @@ async function fetchProfile(username) {
 }
 
 /**
- * Partie en cours : elle change chaque jour à 20 h, heure locale. Date du souvenir tirée de la
- * partie, comme functions/game-period-service-v2.js (generateSeededRandomDate).
- * Fonction autonome : elle tourne ici, puis à nouveau dans le navigateur, à l'heure du visiteur.
+ * Partie en cours : elle change chaque jour à 20 h. Ici à l'heure de Paris (l'aperçu du lien) ; le
+ * navigateur corrige ensuite à l'heure du visiteur (voir le script de la page).
  */
-function currentGame(now, timeZone) {
+function currentPeriod(now) {
   const parts = {};
   new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+    timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
     hour: 'numeric', minute: 'numeric', second: 'numeric',
   }).formatToParts(now).forEach((part) => { parts[part.type] = Number(part.value); });
   const start = new Date(Date.UTC(parts.year, parts.month - 1, parts.day - (parts.hour >= 20 ? 0 : 1)));
-  const period = start.toISOString().slice(0, 10);
+  const elapsed = parts.hour * 3600 + parts.minute * 60 + parts.second;
+  return { period: start.toISOString().slice(0, 10), left: (20 * 3600 - elapsed + 86400) % 86400 || 86400 };
+}
 
+const shiftDay = (period, days) => new Date(Date.parse(period) + days * 86400000).toISOString().slice(0, 10);
+
+/** Date du souvenir d'une partie, comme functions/game-period-service-v2.js (generateSeededRandomDate). */
+function memoryOf(period) {
   let seed = 0;
   for (let i = 0; i < period.length; i++) seed = ((seed << 5) - seed + period.charCodeAt(i)) | 0;
   seed = (seed + 0x6d2b79f5) | 0;
   let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
   r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
   const min = Date.UTC(2015, 0, 1);
-  const memory = min + (((r ^ (r >>> 14)) >>> 0) / 4294967296) * (start.getTime() - min);
-
-  const elapsed = parts.hour * 3600 + parts.minute * 60 + parts.second;
-  return { period, memory, left: (20 * 3600 - elapsed + 86400) % 86400 || 86400 };
+  return min + (((r ^ (r >>> 14)) >>> 0) / 4294967296) * (Date.parse(period) - min);
 }
 
-function formatDate(memory, lang, month = 'short') {
+const MONTHS_FR = ['jan.', 'fév.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sep.', 'oct.', 'nov.', 'déc.'];
+
+/** "25 fév. 2016" */
+function shortDate(memory, lang) {
+  const date = new Date(memory);
+  if (lang === 'fr') return `${date.getUTCDate()} ${MONTHS_FR[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(memory);
+}
+
+/** "25 février 2016" */
+function longDate(memory, lang) {
   return new Intl.DateTimeFormat(lang === 'fr' ? 'fr-FR' : 'en-US', {
-    timeZone: 'UTC', day: 'numeric', month, year: 'numeric',
+    timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
   }).format(memory);
-}
-
-function formatLeft(seconds) {
-  return [seconds / 3600, (seconds / 60) % 60, seconds % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
 }
 
 /** Couleurs du post flouté : propres à la personne, différentes chaque jour, stables entre deux visites. */
@@ -131,19 +131,28 @@ function versionOf(text) {
   return hash.toString(36);
 }
 
-function page({ lang, t, profile, status, cache, origin, timeZone = 'Europe/Paris' }) {
+function page({ lang, t, profile, status, cache, origin }) {
   const e = escapeHtml;
   const fullName = profile ? (profile.name || '').trim() || profile.username : '';
   const name = fullName.split(/\s+/)[0];
   const photo = profile && /^https:\/\//.test(profile.profileImageUrl || '') ? profile.profileImageUrl : '';
   const link = profile ? `https://yester.fyi/${profile.username}` : 'https://yester.fyi/';
-  const game = currentGame(new Date(), timeZone);
+  const game = currentPeriod(new Date());
+  const memory = memoryOf(game.period);
+  // Les parties voisines, pour les autres fuseaux et le passage de 20 h sans recharger la page.
+  const days = profile ? Object.fromEntries([-1, 0, 1, 2].map((n) => {
+    const period = shiftDay(game.period, n);
+    return [period, [shortDate(memoryOf(period), lang), blurColors(profile.username + period)]];
+  })) : {};
+  // Domaine différent de la page (www) : iOS ouvre alors l'app si elle est installée. Sinon, on
+  // revient ici avec ?app, qui renvoie vers l'App Store.
+  const appLink = profile ? `https://yester.fyi/${profile.username}?app=1` : STORE_URL;
   // Aperçu du lien : "12 juin 2018, tu faisais quoi ?" puis "Répondre à Sam".
   const teaser = profile && /^https:\/\/firebasestorage\.googleapis\.com\//.test(profile.teaserUrl || '') ? profile.teaserUrl : '';
   // Image de l'aperçu (api/apercu.js) ; `v` change avec le Yester, pour ne pas resservir l'ancienne.
   const preview = profile && profile.found !== false
     ? `${origin}/api/apercu?username=${profile.username}&v=${versionOf(teaser + photo)}` : DEFAULT_IMAGE;
-  const title = profile ? t.preview(formatDate(game.memory, lang, 'long')) : 'Yester';
+  const title = profile ? t.preview(longDate(memory, lang)) : 'Yester';
   const description = profile ? t.answer(name) : t.missingTitle;
 
   const html = `<!DOCTYPE html>
@@ -175,8 +184,8 @@ a:focus-visible{outline:3px solid #f2b544;outline-offset:3px}
 .bg::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.64)}
 main{min-height:100vh;min-height:100svh;max-width:430px;margin:0 auto;padding:32px 24px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
 .center{flex:1;width:100%;display:flex;flex-direction:column;justify-content:center;padding-bottom:28px}
-h1{font-size:clamp(40px,12.5vw,52px);line-height:1.05;font-weight:900;letter-spacing:-.02em}
-h1 span{display:block;margin-top:6px;font-size:clamp(24px,7vw,28px);line-height:1.2;font-weight:500;letter-spacing:0;color:rgba(244,241,234,.8)}
+h1{font-size:clamp(32px,9.6vw,40px);line-height:1.05;font-weight:900;letter-spacing:-.02em}
+h1 span{display:block;margin-top:6px;font-size:clamp(20px,5.8vw,24px);line-height:1.2;font-weight:500;letter-spacing:0;color:rgba(244,241,234,.8)}
 .posts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:36px}
 .post{position:relative;aspect-ratio:4/5;border-radius:26px;overflow:hidden;display:flex;align-items:center;justify-content:center;isolation:isolate}
 .blur{position:absolute;inset:-40px;z-index:-1;filter:blur(26px) brightness(.78)}
@@ -197,29 +206,30 @@ h1 span{display:block;margin-top:6px;font-size:clamp(24px,7vw,28px);line-height:
 ${photo ? `<div class="bg" aria-hidden="true"><img src="${e(photo)}" alt=""></div>` : ''}
 <main>
 ${profile ? `<div class="center">
-<h1><time id="date">${e(formatDate(game.memory, lang))}</time><span>${e(t.question)}</span></h1>
+<h1><time id="date">${e(shortDate(memory, lang))}</time><span>${e(t.question)}</span></h1>
 <div class="posts">
 <div class="post"><div class="blur" id="blur" style="background:${blurColors(profile.username + game.period)}"></div>${teaser ? `<img class="teaser" src="${e(teaser)}" alt="" onerror="this.remove()">` : ''}<div class="who">${photo ? `<img src="${e(photo)}" alt="">` : `<span aria-hidden="true">${e([...name][0].toUpperCase())}</span>`}</div><b>${e(name)}</b></div>
-<a class="post you" href="${STORE_URL}" aria-label="${e(t.answer(name))}"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${e(t.you)}</b></a>
+<a class="post you" href="${e(appLink)}" aria-label="${e(t.answer(name))}"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${e(t.you)}</b></a>
 </div>
 </div>
-<p class="next"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${e(t.next)} <time id="left">${formatLeft(game.left)}</time></p>
-<a class="cta" href="${STORE_URL}">${e(t.answer(name))}</a>
+<p class="next"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${e(t.next)} <time id="left">&nbsp;</time></p>
+<a class="cta" href="${e(appLink)}">${e(t.answer(name))}</a>
 <script>
-// À l'heure du visiteur (la page est gardée quelques minutes par Vercel).
-${currentGame}
-${formatDate}
-${formatLeft}
-${blurColors}
+// À l'heure du visiteur : la partie change à 20 h.
 (function () {
-  var zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', shown = '';
+  var days = ${JSON.stringify(days).replace(/</g, '\\u003c')}, shown = '';
+  function two(n) { return (n < 10 ? '0' : '') + n; }
   function tick() {
-    var game = currentGame(new Date(), zone);
-    document.getElementById('left').textContent = formatLeft(game.left);
-    if (game.period === shown) return;
-    shown = game.period;
-    document.getElementById('date').textContent = formatDate(game.memory, '${lang}');
-    document.getElementById('blur').style.background = blurColors('${e(profile.username)}' + game.period);
+    var now = new Date();
+    var start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() >= 20 ? 0 : 1));
+    var next = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, 20);
+    var left = Math.max(0, Math.ceil((next - now) / 1000));
+    document.getElementById('left').textContent = two(Math.floor(left / 3600)) + ':' + two(Math.floor(left / 60) % 60) + ':' + two(left % 60);
+    var period = start.getFullYear() + '-' + two(start.getMonth() + 1) + '-' + two(start.getDate());
+    if (period === shown || !days[period]) return;
+    shown = period;
+    document.getElementById('date').textContent = days[period][0];
+    document.getElementById('blur').style.background = days[period][1];
   }
   tick();
   setInterval(tick, 1000);
