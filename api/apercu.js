@@ -72,7 +72,7 @@ async function loadImage(url) {
   } catch {
     return null;
   }
-}
+} 
 
 /** Nunito Black (la plus proche de SF Rounded, qu'Apple réserve à ses appareils), lettres utiles seulement. */
 async function loadFont(text) {
