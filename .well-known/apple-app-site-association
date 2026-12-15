@@ -11,9 +11,16 @@
             "comment": "Invitations"
           },
           {
-            "/": "/*/*",
-            "exclude": true,
-            "comment": "Fichiers et API"
+            "/": "/api/*",
+            "exclude": true
+          },
+          {
+            "/": "/images/*",
+            "exclude": true
+          },
+          {
+            "/": "/.well-known/*",
+            "exclude": true
           },
           {
             "/": "/cgu",
@@ -40,6 +47,14 @@
             "exclude": true
           },
           {
+            "/": "/package.json",
+            "exclude": true
+          },
+          {
+            "/": "/vercel.json",
+            "exclude": true
+          },
+          {
             "/": "/favicon.ico",
             "exclude": true
           },
@@ -59,4 +74,4 @@
       }
     ]
   }
-} 
+}
