@@ -2,7 +2,7 @@
 // photo de profil et "Répondre à @sam_b". Appelée par la page api/profile.js (og:image).
 // Fonction Node (pas "edge" : l'outil d'image y renvoie une image vide sans erreur).
 // En .mjs : Vercel convertit les .js en CommonJS, d'où l'outil d'image ne peut pas être chargé.
-
+ 
 import { ImageResponse } from '@vercel/og';
 
 const GRAPHQL_URL = 'https://graphql-rjdg7gxdea-ez.a.run.app';
