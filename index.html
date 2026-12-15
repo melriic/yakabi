@@ -1229,7 +1229,7 @@ Share your photo from that day and see what your friends were up to.</p>
       btn.disabled = true;
       try {
         const email = form.querySelector('input[name="EMAIL"]').value;
-        const res = await fetch('https://www.yester.fyi/api/waitlist', {
+        const res = await fetch('/api/waitlist', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email })
