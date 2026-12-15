@@ -9,11 +9,13 @@ export const config = {
 
 export default async function handler(request) {
   const { searchParams } = new URL(request.url);
-  const username = searchParams.get('username') || '';
-  const ref = searchParams.get('ref') || '';
-  const dateParam = searchParams.get('date') || ''; // Format: "DD/MM/YYYY"
+  // Ces valeurs sont écrites dans la page (HTML et script) : on ne garde que les caractères attendus.
+  const username = (searchParams.get('username') || '').replace(/[^a-zA-Z0-9._]/g, '').slice(0, 20);
+  const ref = (searchParams.get('ref') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const rawDate = searchParams.get('date') || '';
+  const dateParam = /^\d{2}\/\d{2}\/\d{4}$/.test(rawDate) ? rawDate : ''; // Format: "DD/MM/YYYY"
 
- // ✅ Détection langue via Accept-Language header
+  // ✅ Détection langue via Accept-Language header
   const acceptLang = request.headers.get('accept-language') || '';
   const isFrench = /^fr/i.test(acceptLang);
 
@@ -40,10 +42,10 @@ export default async function handler(request) {
     fallbackDate: 'a past day',
   };
 
-  // ✅ Date: utiliser la vraie si fournie, sinon fallback aléatoire déterministe 
+  // ✅ Date: utiliser la vraie si fournie, sinon fallback aléatoire déterministe
   const effectiveDate = dateParam || generateFallbackDate(ref);
   const formattedDate = formatDate(effectiveDate, isFrench);
-  
+
   // ✅ Sélection déterministe du placeholder basée sur hash du ref (userId)
   const placeholderIndex = hashToIndex(ref, 4);
   const placeholderImage = `https://yester.fyi/images/invite${placeholderIndex + 1}.png`;
@@ -52,8 +54,8 @@ export default async function handler(request) {
   const title = username
     ? `@${username} — ${t.datePrefix} ${formattedDate}`
     : `Yester — ${t.datePrefix} ${formattedDate}`;
-    const description = username
-  ? `@${username} ${t.ogShared} ${formattedDate}. ${t.ogSuffix}`
+  const description = username
+    ? `@${username} ${t.ogShared} ${formattedDate}. ${t.ogSuffix}`
     : t.ogFriends;
 
   const langAttr = isFrench ? 'fr' : 'en';
@@ -83,7 +85,7 @@ export default async function handler(request) {
   <meta name="twitter:image" content="${placeholderImage}">
 
   <!-- App Store Smart Banner -->
-  <meta name="apple-itunes-app" content="app-id=6759684119">
+  <meta name="apple-itunes-app" content="app-id=6812065877">
 
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -219,8 +221,7 @@ export default async function handler(request) {
     <p class="hook-text">${t.hookNoUser}</p>
     `}
 
-
-    <a href="https://apps.apple.com/fr/app/yester/id6759684119" class="cta-button" id="ctaBtn">
+    <a href="https://apps.apple.com/app/id6812065877" class="cta-button" id="ctaBtn">
       ${t.cta}
     </a>
   </div>
@@ -235,7 +236,7 @@ export default async function handler(request) {
       if (isIOS && ref) {
         window.location.href = 'yester://invite?ref=' + encodeURIComponent(ref);
         setTimeout(function() {
-          window.location.href = 'https://apps.apple.com/fr/app/yester/id6759684119';
+          window.location.href = 'https://apps.apple.com/app/id6812065877';
         }, 2000);
       }
     })();
@@ -268,9 +269,11 @@ function formatDate(dateStr, isFrench) {
 
   const parts = dateStr.split('/');
   if (parts.length !== 3) return dateStr;
+
   const day = parseInt(parts[0], 10);
   const month = parseInt(parts[1], 10) - 1;
   const year = parseInt(parts[2], 10);
+
   const monthsFr = [
     'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
     'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'
@@ -281,7 +284,7 @@ function formatDate(dateStr, isFrench) {
   ];
 
   if (month < 0 || month > 11 || isNaN(day) || isNaN(year)) return dateStr;
-  
+
   if (isFrench) {
     return `${day} ${monthsFr[month]} ${year}`;
   } else {
@@ -298,9 +301,6 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
-
-
-
 
 /**
  * Fallback: générer une date aléatoire crédible quand &date= est absent
